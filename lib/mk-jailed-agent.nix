@@ -1,23 +1,25 @@
 { jail-nix, llm-agents }:
 
-{ pkgs
-, agent ? "crush"
-, name ? (if builtins.isString agent then "jailed-${agent}" else "jailed-agent")
-, extraPkgs ? [ ]
-, allowedDomains ? [ ]
-, extraOptions ? (c: [ ])
-, proxyPort ? null
-, extraCaCerts ? [ ]
-, useHostCaBundle ? false
+{
+  pkgs,
+  agent ? "crush",
+  name ? (if builtins.isString agent then "jailed-${agent}" else "jailed-agent"),
+  extraPkgs ? [ ],
+  allowedDomains ? [ ],
+  extraOptions ? (c: [ ]),
+  proxyPort ? null,
+  extraCaCerts ? [ ],
+  useHostCaBundle ? false,
 }:
-assert proxyPort == null
-  || (builtins.isInt proxyPort && proxyPort > 0 && proxyPort < 65536);
+assert proxyPort == null || (builtins.isInt proxyPort && proxyPort > 0 && proxyPort < 65536);
 let
   inherit (pkgs) lib;
   system = pkgs.stdenv.hostPlatform.system;
   jail = jail-nix.lib.init pkgs;
 
-  presets = import ../agents { agentPkgs = llm-agents.packages.${system}; };
+  presets = import ../agents {
+    agentPkgs = llm-agents.packages.${system};
+  };
   profile = if builtins.isString agent then presets.${agent} else agent;
 
   commonPkgs = with pkgs; [
@@ -39,8 +41,9 @@ let
   ];
 
   toRegex = d: "(^|\\.)${lib.escapeRegex d}$";
-  filterFile = pkgs.writeText "${name}-allowlist"
-    (lib.concatMapStrings (d: toRegex d + "\n") (profile.domains ++ allowedDomains));
+  filterFile = pkgs.writeText "${name}-allowlist" (
+    lib.concatMapStrings (d: toRegex d + "\n") (profile.domains ++ allowedDomains)
+  );
 
   bin = "${pkgs.coreutils}/bin";
   inJailPort = "3128";
@@ -48,15 +51,14 @@ let
 
   ## Generate CA bundle for different tools
   cacert =
-    if extraCaCerts == [ ] then pkgs.cacert
-    else pkgs.cacert.override { extraCertificateFiles = extraCaCerts; };
+    if extraCaCerts == [ ] then
+      pkgs.cacert
+    else
+      pkgs.cacert.override { extraCertificateFiles = extraCaCerts; };
   hostCaPath = "/run/agent-ca/ca-bundle.crt";
-  caBundle =
-    if useHostCaBundle then hostCaPath
-    else "${cacert}/etc/ssl/certs/ca-bundle.crt";
+  caBundle = if useHostCaBundle then hostCaPath else "${cacert}/etc/ssl/certs/ca-bundle.crt";
   nodeCaBundle =
-    if useHostCaBundle then hostCaPath
-    else "${cacert}/etc/ssl/certs/ca-no-trust-rules-bundle.crt";
+    if useHostCaBundle then hostCaPath else "${cacert}/etc/ssl/certs/ca-no-trust-rules-bundle.crt";
   hostCaRuntime = lib.optionalString useHostCaBundle ''
     RUNTIME_ARGS+=(--ro-bind "$(${bin}/readlink -f /etc/ssl/certs/ca-certificates.crt)" ${hostCaPath})
   '';
@@ -64,20 +66,24 @@ let
   ## We'll choose a random port for the tinyproxy, so we will be able to run
   ## multiple jailed agents at the same time
   choosePort =
-    if proxyPort == null then ''
-      for _ in 1 2 3 4 5 6 7 8 9 10; do
-        proxy_port=$(( 20000 + RANDOM % 40000 ))
-        start_tinyproxy && break
-      done
-    '' else ''
-      proxy_port=${toString proxyPort}
-      start_tinyproxy
-    '';
+    if proxyPort == null then
+      ''
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+          proxy_port=$(( 20000 + RANDOM % 40000 ))
+          start_tinyproxy && break
+        done
+      ''
+    else
+      ''
+        proxy_port=${toString proxyPort}
+        start_tinyproxy
+      '';
 
   failMsg =
-    if proxyPort == null
-    then "${name}: tinyproxy failed to start"
-    else "${name}: tinyproxy could not bind port ${toString proxyPort} (the port might be already in use. Maybe another ${name} session is already running.)";
+    if proxyPort == null then
+      "${name}: tinyproxy failed to start"
+    else
+      "${name}: tinyproxy could not bind port ${toString proxyPort} (the port might be already in use. Maybe another ${name} session is already running.)";
 
   ## We wait .2 seconds for the proxy to start before we perform
   ## a health check.
@@ -120,32 +126,40 @@ let
     ${hostCaRuntime}
   '';
 in
-jail name profile.package (c: with c; [
-  time-zone
-  no-new-session
-  mount-cwd
+jail name profile.package (
+  c:
+  with c;
+  [
+    time-zone
+    no-new-session
+    mount-cwd
 
-  (add-runtime startProxy)
+    (add-runtime startProxy)
 
-  (wrap-entry (entry: ''
-    ${pkgs.socat}/bin/socat TCP-LISTEN:${inJailPort},bind=127.0.0.1,fork,reuseaddr \
-      UNIX-CONNECT:/run/agent-proxy/proxy.sock &
-    ${bin}/sleep 0.1
-    ${entry}
-  ''))
+    (wrap-entry (entry: ''
+      ${pkgs.socat}/bin/socat TCP-LISTEN:${inJailPort},bind=127.0.0.1,fork,reuseaddr \
+        UNIX-CONNECT:/run/agent-proxy/proxy.sock &
+      ${bin}/sleep 0.1
+      ${entry}
+    ''))
 
-  (set-env "HTTPS_PROXY" proxyUrl)
-  (set-env "https_proxy" proxyUrl)
-  (set-env "HTTP_PROXY" proxyUrl)
-  (set-env "http_proxy" proxyUrl)
-  (set-env "NO_PROXY" "localhost,127.0.0.1")
-  (set-env "no_proxy" "localhost,127.0.0.1")
-  (set-env "SSL_CERT_FILE" caBundle)
-  (set-env "NIX_SSL_CERT_FILE" caBundle)
-  (set-env "NODE_EXTRA_CA_CERTS" nodeCaBundle)
+    (set-env "HTTPS_PROXY" proxyUrl)
+    (set-env "https_proxy" proxyUrl)
+    (set-env "HTTP_PROXY" proxyUrl)
+    (set-env "http_proxy" proxyUrl)
+    (set-env "NO_PROXY" "localhost,127.0.0.1")
+    (set-env "no_proxy" "localhost,127.0.0.1")
+    (set-env "SSL_CERT_FILE" caBundle)
+    (set-env "NIX_SSL_CERT_FILE" caBundle)
+    (set-env "NODE_EXTRA_CA_CERTS" nodeCaBundle)
 
-  (add-pkg-deps commonPkgs)
-  (add-pkg-deps [ pkgs.socat cacert ])
-  (add-pkg-deps extraPkgs)
-] ++ profile.options c ++ extraOptions c)
-
+    (add-pkg-deps commonPkgs)
+    (add-pkg-deps [
+      pkgs.socat
+      cacert
+    ])
+    (add-pkg-deps extraPkgs)
+  ]
+  ++ profile.options c
+  ++ extraOptions c
+)

@@ -10,32 +10,43 @@
     };
   };
 
-  outputs = { nixpkgs, flake-utils, agent-jail, ... }:
-  flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" ] (system:
-  let
-    pkgs = import nixpkgs { inherit system; };
+  outputs =
+    {
+      nixpkgs,
+      flake-utils,
+      agent-jail,
+      ...
+    }:
+    flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" ] (
+      system:
+      let
+        pkgs = import nixpkgs { inherit system; };
 
-    pythonEnv = pkgs.python3.withPackages (python-pkgs: with python-pkgs; [
-      ## Your pkgs here
-    ]);
-  in
-  {
-    devShells.default = pkgs.mkShell {
-      packages = [
-        pkgs.nixd
-        (agent-jail.lib.mkJailedAgent {
-          inherit pkgs;
-          agent = "crush";
-          extraPkgs = [ pythonEnv ];
-          allowedDomains = [
-            # your domains
+        pythonEnv = pkgs.python3.withPackages (
+          python-pkgs: with python-pkgs; [
+            ## add your additionally required python pkgs here
+            ## e. g.
+            # requests
+          ]
+        );
+      in
+      {
+        devShells.default = pkgs.mkShell {
+          packages = [
+            pkgs.nixd
+            (agent-jail.lib.mkJailedAgent {
+              inherit pkgs;
+              agent = "crush";
+              extraPkgs = [ pythonEnv ];
+              allowedDomains = [
+                # your domains
+              ];
+              extraOptions = c: [
+                # (c.try-fwd-env "SOME_ENV")
+              ];
+            })
           ];
-          extraOptions = c: [
-            # (c.try-fwd-env "SOME_ENV")
-          ];
-        })
-      ];
-    };
-  });
+        };
+      }
+    );
 }
-
