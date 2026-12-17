@@ -7,6 +7,8 @@
 , allowedDomains ? [ ]
 , extraOptions ? (c: [ ])
 , proxyPort ? null
+, extraCaCerts ? [ ]
+, useHostCaBundle ? false
 }:
 assert proxyPort == null
   || (builtins.isInt proxyPort && proxyPort > 0 && proxyPort < 65536);
@@ -43,7 +45,21 @@ let
   bin = "${pkgs.coreutils}/bin";
   inJailPort = "3128";
   proxyUrl = "http://127.0.0.1:${inJailPort}";
-  caBundle = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+
+  ## Generate CA bundle for different tools
+  cacert =
+    if extraCaCerts == [ ] then pkgs.cacert
+    else pkgs.cacert.override { extraCertificateFiles = extraCaCerts; };
+  hostCaPath = "/run/agent-ca/ca-bundle.crt";
+  caBundle =
+    if useHostCaBundle then hostCaPath
+    else "${cacert}/etc/ssl/certs/ca-bundle.crt";
+  nodeCaBundle =
+    if useHostCaBundle then hostCaPath
+    else "${cacert}/etc/ssl/certs/ca-no-trust-rules-bundle.crt";
+  hostCaRuntime = lib.optionalString useHostCaBundle ''
+    RUNTIME_ARGS+=(--ro-bind "$(${bin}/readlink -f /etc/ssl/certs/ca-certificates.crt)" ${hostCaPath})
+  '';
 
   ## We'll choose a random port for the tinyproxy, so we will be able to run
   ## multiple jailed agents at the same time
@@ -101,6 +117,7 @@ let
       ${bin}/rm -rf "$proxy_dir" ) >/dev/null 2>&1 &
 
     RUNTIME_ARGS+=(--bind "$proxy_dir" /run/agent-proxy)
+    ${hostCaRuntime}
   '';
 in
 jail name profile.package (c: with c; [
@@ -125,9 +142,10 @@ jail name profile.package (c: with c; [
   (set-env "no_proxy" "localhost,127.0.0.1")
   (set-env "SSL_CERT_FILE" caBundle)
   (set-env "NIX_SSL_CERT_FILE" caBundle)
+  (set-env "NODE_EXTRA_CA_CERTS" nodeCaBundle)
 
   (add-pkg-deps commonPkgs)
-  (add-pkg-deps [ pkgs.socat pkgs.cacert ])
+  (add-pkg-deps [ pkgs.socat cacert ])
   (add-pkg-deps extraPkgs)
 ] ++ profile.options c ++ extraOptions c)
 
