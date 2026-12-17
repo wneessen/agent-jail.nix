@@ -1,4 +1,225 @@
 # agent-jail.nix
-A nix flake for running jailed agents
 
-Still WIP
+A Nix flake that locks coding agents (Claude Code, Crush, or whatever you bring)
+into a [bubblewrap](https://github.com/containers/bubblewrap) jail with an
+enforced network allowlist.
+
+The idea behind this flake is that, like many others, I do not trust AI agents
+with having full access to my file system and network resources. The flake is based
+on [this article](https://dev.to/andersonjoseph/how-i-run-llm-agents-in-a-secure-nix-sandbox-1899)
+by [Anderson Joseph](https://dev.to/andersonjoseph).
+
+## Features
+
+- **Filesystem isolation**: built on [jail.nix](https://git.sr.ht/~alexdavid/jail.nix).
+  The agent sees the current working directory, its own config files, and the Nix
+  store paths it needs. Your home directory is replaced with an empty tmpfs.
+- **Enforced network allowlist**: the jail has its own network namespace with no
+  network access. The only way out is a Unix socket to a per-session
+  [tinyproxy](https://tinyproxy.github.io/) on the host, which denies everything
+  not on the allowlist. Domains are plain host names, and subdomains are included.
+- **Agent presets**: Currently the flake provices two agent presents: `claude`
+  (Claude Code) and `crush`, packaged by [llm-agents.nix](https://github.com/numtide/llm-agents.nix).
+  But any other agent also works if you pass your own profile.
+- **Per-project tooling**: you can pass your own `pkgs` (overlays included) and
+  any extra packages. The base flake has no opinion on your Python, Go, or favourite
+  programming language setup.
+- **Concurrent sessions**: each session picks a random proxy port by default.
+  You can use `proxyPort` to set a fixed one, if needed.
+- **Custom CAs**: add internal root certificates to the bundle, or reuse the
+  host's bundle.
+- **Templates**: starter flakes for Python and Go projects are already included,
+  and ready for you to use.
+- **Default tools**: the jails include the following default tools:
+  `bash`, `zsh`, `curl`, `git`, `jq`, `ripgrep`, `gnugrep`, `gawk`, `findutils`,
+  `diffutils`, `ps`, `which`, `gzip`, `gnutar`, and `unzip`. This should be
+  enough for any agent to perform default work.
+
+## Requirements
+
+- Works only on Linux (`x86_64-linux` or `aarch64-linux`), since bubblewrap does
+  not run anywhere else.
+- Nix with flakes enabled.
+- Unprivileged user namespaces.
+
+## Quick start
+
+```sh
+mkdir my-great-project && cd my-great-project
+nix flake init -t github:wneessen/agent-jail.nix#python # alternatively use: #go
+nix develop
+jailed-crush
+```
+
+Always start the agent from the project directory. That directory is the only
+one it can write to.
+
+## Usage
+
+Add the flake as an input and call `lib.mkJailedAgent` inside a devShell:
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    flake-utils.url = "github:numtide/flake-utils";
+    agent-jail.url = "github:wneessen/agent-jail.nix";
+  };
+
+  outputs = { nixpkgs, flake-utils, agent-jail, ... }:
+    flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" ] (system:
+      let
+        pkgs = import nixpkgs { inherit system; };
+      in
+      {
+        devShells.default = pkgs.mkShell {
+          packages = [
+            (agent-jail.lib.mkJailedAgent {
+              inherit pkgs;
+              agent = "claude";   # provides `jailed-claude`
+            })
+          ];
+        };
+      });
+}
+```
+
+### Python with extra packages and a forwarded token
+
+```nix
+let
+  pythonEnv = pkgs.python3.withPackages (ps: [ ps.requests ]);
+in
+agent-jail.lib.mkJailedAgent {
+  inherit pkgs;
+  agent = "claude";
+  extraPkgs = [ pythonEnv ];
+  allowedDomains = [ "api.example.com" ];
+  extraOptions = c: [ (c.try-fwd-env "SERVICE_TOKEN") ];
+}
+```
+
+### Go with persistent caches
+
+```nix
+agent-jail.lib.mkJailedAgent {
+  inherit pkgs;
+  agent = "claude";
+  extraPkgs = [ pkgs.go pkgs.gofumpt pkgs.golangci-lint ];
+  allowedDomains = [ "proxy.golang.org" "sum.golang.org" "github.com" ];
+  extraOptions = c: with c; [
+    (set-env "GOTOOLCHAIN" "local")
+    (try-readwrite (noescape "~/go"))
+    (try-readwrite (noescape "~/.cache/go-build"))
+  ];
+}
+```
+
+Create the cache directories first (`mkdir -p ~/go ~/.cache/go-build`).
+`try-readwrite` will silently skip that paths, if it doesn't exist.
+
+### Crush
+
+The `crush` preset allows no domains by default, so add your LLM provider's API
+host:
+
+```nix
+agent-jail.lib.mkJailedAgent {
+  inherit pkgs;
+  agent = "crush";
+  allowedDomains = [ "api.anthropic.com" "privatemode.example.company" ];
+}
+```
+
+The preset already forwards `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `OPENROUTER_API_KEY`
+if they are set. It also disables Crush's provider auto-update and metrics.
+
+### Internal services with a private CA
+
+```nix
+agent-jail.lib.mkJailedAgent {
+  inherit pkgs;
+  agent = "claude";
+  allowedDomains = [ "foo.example.company" ];
+  # alternatively: useHostCaBundle = true;
+  extraCaCerts = [ ./certs/internal-root.pem ];
+}
+```
+
+### Bring your own agent
+
+```nix
+agent-jail.lib.mkJailedAgent {
+  inherit pkgs;
+  name = "jailed-myagent";
+  agent = {
+    package = pkgs.myagent; # must have a meta.mainProgram
+    domains = [ "api.example.com" ];
+    options = c: [ (c.readwrite (c.noescape "~/.config/myagent")) ];
+  };
+}
+```
+
+## Options
+
+| Argument          | Default            | Description                                                                |
+| ----------------- | ------------------ | -------------------------------------------------------------------------- |
+| `pkgs`            | (required)         | Your nixpkgs instance, overlays included                                   |
+| `agent`           | `"crush"`          | `"claude"`, `"crush"`, or `{ package; domains; options; }`                 |
+| `name`            | `"jailed-<agent>"` | Name of the resulting command                                              |
+| `extraPkgs`       | `[ ]`              | Additional packages available inside the jail                              |
+| `allowedDomains`  | `[ ]`              | Host names to allow (subdomains included), added to the preset's domains   |
+| `extraOptions`    | `c: [ ]`           | Extra jail.nix combinators. `c` is `jail.combinators`                      |
+| `proxyPort`       | `null`             | Fixed host port for tinyproxy. `null` picks a random one                   |
+| `extraCaCerts`    | `[ ]`              | PEM files added to the CA bundle                                           |
+| `useHostCaBundle` | `false`            | Bind the host's `/etc/ssl/certs/ca-certificates.crt` into the jail instead |
+
+## How it works
+
+1. On the host, a [tinyproxy](https://tinyproxy.github.io/) instance starts on
+   `127.0.0.1` with a deny-by-default filter built from the allowlist. `socat`
+   exposes it as a Unix socket in a temporary directory.
+2. That directory is bind-mounted into the jail at `/run/agent-proxy`.
+3. Inside the jail, socat listens on `127.0.0.1:3128` and forwards to the socket.
+   `HTTP_PROXY`, `HTTPS_PROXY`, and their lowercase variants point there.
+4. When the jail exits, the proxy and socket are cleaned up.
+
+## Limitations
+
+- **HTTP(S) only.** There is no DNS and no direct network inside the jail.
+  Anything that ignores `HTTPS_PROXY` simply fails, including SSH, `git@`
+  remotes, `ping`, and `dig`. HTTPS tunnels are limited to port 443.
+- **Host names, not URLs.** For HTTPS, the proxy only sees the target host.
+  You can't allow just one path.
+- **Allowed is allowed.** If you allow `github.com`, the agent can push to any
+  repository your credentials can reach. The allowlist limits where data goes,
+  not what happens there.
+- **The startup check is a 0.2 second sleep.** On a heavily loaded machine it
+  can report success for a proxy that is about to fail. For now it works, but
+  is not ideal. At a later point I'll probably come up with a better solution.
+- **Caches don't survive.** The home directory is a tmpfs. Mount cache
+  directories through `extraOptions` if you care.
+- **Config paths must exist.** The `claude` preset mounts `~/.claude` and
+  `~/.claude.json`, so create them before the first run. The `crush` preset
+  skips missing paths.
+
+Most importantly, please not that this is only a layer of defense, not a security
+audit. If your threat model involves a determined attacker, please make sure
+that you know what you're doing. This might not fulfill your security requirements.
+
+## Credits
+
+- [Anderson Joseph](https://dev.to/andersonjoseph/) provided the idea and
+  the starting point for the base flake.
+- [jail.nix](https://git.sr.ht/~alexdavid/jail.nix) by Alex David does the
+  heavy-lifting for the nix-jail.
+- [llm-agents.nix](https://github.com/numtide/llm-agents.nix) by Numtide provides
+  a great integration for LLM agents in nix.
+- [bubblewrap](https://github.com/containers/bubblewrap) is the basis for the whole
+  jailing process.
+- [tinyproxy](https://tinyproxy.github.io/) and
+  [socat](http://www.dest-unreach.org/socat/) add the http/https proxy layer.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
