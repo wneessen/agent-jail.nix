@@ -16,6 +16,10 @@
       lib.mkJailedAgent = import ./lib/mk-jailed-agent.nix { inherit jail-nix llm-agents; };
 
       templates = {
+        base = {
+          path = ./templates/base;
+          description = "Basic jailed agent without language tooling";
+        };
         python = {
           path = ./templates/python;
           description = "Python project with jailed agent";
