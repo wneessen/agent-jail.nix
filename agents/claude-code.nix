@@ -4,7 +4,8 @@ let
 
   projectDir = ''
     claude_project="$HOME/.claude/projects/''${PWD//[^a-zA-Z0-9]/-}"
-    ${bin}/mkdir -p -m 700 "$claude_project"
+    ${bin}/mkdir -p "$claude_project"
+    ${bin}/chmod 700 "$claude_project"
     RUNTIME_ARGS+=(--bind "$claude_project" "$claude_project")
   '';
 in
