@@ -25,6 +25,7 @@ let
 
   presets = import ../agents {
     agentPkgs = llm-agents.packages.${system};
+    inherit (pkgs) coreutils;
   };
   profile = if builtins.isString agent then presets.${agent} else agent;
 

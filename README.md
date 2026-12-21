@@ -118,6 +118,40 @@ agent-jail.lib.mkJailedAgent {
 Create the cache directories first (`mkdir -p ~/go ~/.cache/go-build`).
 `try-readwrite` will silently skip that paths, if it doesn't exist.
 
+### What the `claude` preset mounts
+
+The `claude` preset doesn't mount all of `~/.claude`, only what Claude Code
+needs to run:
+
+| Path                                    | Access     | Notes                                    |
+| --------------------------------------- | ---------- | ---------------------------------------- |
+| `~/.claude.json`                        | read-write | Account and onboarding state. Must exist |
+| `~/.claude/.credentials.json`           | read-write | Login token, skipped if missing          |
+| `~/.claude/settings.json`               | read-only  | Skipped if missing                       |
+| `~/.claude/CLAUDE.md`                   | read-only  | Skipped if missing                       |
+| `~/.claude/{agents,commands,skills}`    | read-only  | Skipped if missing                       |
+| `~/.claude/projects/<current project>/` | read-write | History and memory, created if missing   |
+
+Everything else in `~/.claude`, like the prompt history of other projects,
+backups of `~/.claude.json`, caches and plugins, stays outside the jail. Claude
+Code recreates what it needs on the jail's tmpfs, and that is discarded on exit.
+
+Instead of the credentials file, you can log in with `CLAUDE_CODE_OAUTH_TOKEN`
+(created with `claude setup-token`) or `ANTHROPIC_API_KEY`. The preset forwards
+both if they are set.
+
+Read-only paths keep the agent from changing your settings, hooks or
+instructions for sessions outside the jail. To use plugins, or to go back to
+mounting the whole directory, add it in `extraOptions`:
+
+```nix
+extraOptions = c: with c; [
+  (try-readonly (noescape "~/.claude/plugins"))
+  # or simply everything with full access
+  # (readwrite (noescape "~/.claude"))
+];
+```
+
 ### Crush
 
 The `crush` preset allows no domains by default, so add your LLM provider's API
@@ -252,13 +286,18 @@ agent-jail.lib.mkJailedAgent {
   is not ideal. At a later point I'll probably come up with a better solution.
 - **Caches don't survive.** The home directory is a tmpfs. Mount cache
   directories through `extraOptions` if you care.
-- **Config paths must exist.** The `claude` preset mounts `~/.claude` and
-  `~/.claude.json`, so create them before the first run. The `crush` preset
-  skips missing paths.
+- **Config paths must exist.** The `claude` preset needs `~/.claude.json`, so
+  run Claude Code once outside the jail (or create the file) before the first
+  run. Log in outside the jail too, or use `CLAUDE_CODE_OAUTH_TOKEN`: a login
+  made inside the jail is lost when it exits if `~/.claude/.credentials.json`
+  doesn't exist yet. The `crush` preset meanwhile skips missing paths.
 
-Most importantly, please not that this is only a layer of defense, not a security
+Most importantly, please note that this is only a layer of defense, not a security
 audit. If your threat model involves a determined attacker, please make sure
 that you know what you're doing. This might not fulfill your security requirements.
+It's also built to my best understanding of linux isolation and bubblewrap. This
+does not mean that it is a perfect solution. Please evaluate and test the flake
+before giving any Agent access to sensitive data.
 
 ## Credits
 
