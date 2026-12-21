@@ -146,6 +146,59 @@ agent-jail.lib.mkJailedAgent {
 }
 ```
 
+### Restricting paths in the working directory
+
+By default the agent can read and write everything inside the current working
+directory with all its sub-directories. The flake adds three combinators to
+change that for single files or whole directories. You can use them in
+`extraOptions`, or in the `options` of your own agent profile:
+
+```nix
+agent-jail.lib.mkJailedAgent {
+  inherit pkgs;
+  agent = "claude";
+  extraOptions = c: with c; [
+    # .git is marked read-only. That results in `git log/diff/status` still
+    # working, but commits don't
+    (cwd-readonly ".git")
+    # .env and secrets/ are not visible to the agent
+    (cwd-hide ".env")
+    (cwd-hide "secrets")
+    # secrets/public is visible and can be written to
+    (cwd-readwrite "secrets/public")
+  ];
+}
+```
+
+- `cwd-readwrite`: the path can be read and written. This is the default for
+  everything in the working directory, so it's only useful below a path that
+  is read-only or hidden.
+- `cwd-readonly`: the path can be read, but not changed.
+- `cwd-hide`: a directory is replaced by an empty, read-only directory, while
+  a file is covered by `/dev/null`, so opening it fails.
+
+Paths are relative to the directory the agent is started from. A deeper path
+overrides a shallower one, no matter in which order they are listed, as you
+can see in the example above with `secrets/` and `secrets/public`. `"."`
+represents the working directory itself, so you can make everything read-only
+and allow writes to a few paths:
+
+```nix
+extraOptions = c: with c; [
+  (cwd-readonly ".")
+  (cwd-readwrite "src")
+];
+```
+
+Notes:
+
+- Paths that don't exist when the agent starts are skipped. The agent can then
+  create them, following the access of the paths parent directory.
+- If a path is a symlink (or lies inside one), the jail will refuse to start,
+  because restricting a link would leave its target untouched.
+- Absolute paths, paths with `..`, and setting the same path with two
+  different combinators are rejected when the flake is evaluated.
+
 ### Bring your own agent
 
 ```nix
@@ -169,7 +222,7 @@ agent-jail.lib.mkJailedAgent {
 | `name`            | `"jailed-<agent>"` | Name of the resulting command                                              |
 | `extraPkgs`       | `[ ]`              | Additional packages available inside the jail                              |
 | `allowedDomains`  | `[ ]`              | Host names to allow (subdomains included), added to the preset's domains   |
-| `extraOptions`    | `c: [ ]`           | Extra jail.nix combinators. `c` is `jail.combinators`                      |
+| `extraOptions`    | `c: [ ]`           | Extra jail.nix and `cwd-*` combinators. `c` is `jail.combinators`          |
 | `proxyPort`       | `null`             | Fixed host port for tinyproxy. `null` picks a random one                   |
 | `extraCaCerts`    | `[ ]`              | PEM files added to the CA bundle                                           |
 | `useHostCaBundle` | `false`            | Bind the host's `/etc/ssl/certs/ca-certificates.crt` into the jail instead |

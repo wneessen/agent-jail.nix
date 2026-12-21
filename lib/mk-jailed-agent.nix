@@ -15,7 +15,13 @@ assert proxyPort == null || (builtins.isInt proxyPort && proxyPort > 0 && proxyP
 let
   inherit (pkgs) lib;
   system = pkgs.stdenv.hostPlatform.system;
-  jail = jail-nix.lib.init pkgs;
+  jail = jail-nix.lib.extend {
+    inherit pkgs;
+    additionalCombinators = import ./cwd-access.nix {
+      inherit lib name;
+      inherit (pkgs) coreutils;
+    };
+  };
 
   presets = import ../agents {
     agentPkgs = llm-agents.packages.${system};
