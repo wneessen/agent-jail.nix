@@ -1,7 +1,7 @@
-{ agentPkgs }:
+{ agentPkgs, coreutils }:
 {
   claude = import ./claude-code.nix {
-    inherit agentPkgs;
+    inherit agentPkgs coreutils;
   };
 
   crush = import ./crush.nix {
