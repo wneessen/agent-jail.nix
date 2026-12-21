@@ -118,7 +118,9 @@ agent-jail.lib.mkJailedAgent {
 Create the cache directories first (`mkdir -p ~/go ~/.cache/go-build`).
 `try-readwrite` will silently skip that paths, if it doesn't exist.
 
-### What the `claude` preset mounts
+## Templates
+
+### Claude
 
 The `claude` preset doesn't mount all of `~/.claude`, only what Claude Code
 needs to run:
