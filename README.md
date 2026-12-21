@@ -41,6 +41,7 @@ by [Anderson Joseph](https://dev.to/andersonjoseph).
   not run anywhere else.
 - Nix with flakes enabled.
 - Unprivileged user namespaces.
+- bubblewrap 0.8.0 or newer
 
 ## Quick start
 
@@ -295,6 +296,11 @@ agent-jail.lib.mkJailedAgent {
 - **The startup check is a 0.2 second sleep.** On a heavily loaded machine it
   can report success for a proxy that is about to fail. For now it works, but
   is not ideal. At a later point I'll probably come up with a better solution.
+- **No nested user namespaces.** The jail starts bubblewrap with
+  `--disable-userns`, so nothing inside it can create a user namespace of its
+  own. That takes away a common entry point for kernel exploits, but it also
+  means tools that sandbox themselves with user namespaces don't work inside
+  the jail.
 - **Caches don't survive.** The home directory is a tmpfs. Mount cache
   directories through `extraOptions` if you care.
 - **Config paths must exist.** The `claude` preset needs `~/.claude.json`, so

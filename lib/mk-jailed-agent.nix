@@ -141,6 +141,8 @@ jail name profile.package (
     no-new-session
     mount-cwd
 
+    (add-runtime "RUNTIME_ARGS+=(--disable-userns)")
+
     (add-runtime startProxy)
 
     (wrap-entry (entry: ''
