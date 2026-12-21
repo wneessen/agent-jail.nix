@@ -129,7 +129,7 @@ let
       kill "$proxy_tp" "$proxy_sc" 2>/dev/null
       ${bin}/rm -rf "$proxy_dir" ) >/dev/null 2>&1 &
 
-    RUNTIME_ARGS+=(--bind "$proxy_dir" /run/agent-proxy)
+    RUNTIME_ARGS+=(--ro-bind "$proxy_dir/proxy.sock" /run/agent-proxy/proxy.sock)
     ${hostCaRuntime}
   '';
 in

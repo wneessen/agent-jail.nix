@@ -128,7 +128,7 @@ needs to run:
 | Path                                    | Access     | Notes                                    |
 | --------------------------------------- | ---------- | ---------------------------------------- |
 | `~/.claude.json`                        | read-write | Account and onboarding state. Must exist |
-| `~/.claude/.credentials.json`           | read-write | Login token, skipped if missing          |
+| `~/.claude/.credentials.json`           | read-only  | Login token, skipped if missing          |
 | `~/.claude/settings.json`               | read-only  | Skipped if missing                       |
 | `~/.claude/CLAUDE.md`                   | read-only  | Skipped if missing                       |
 | `~/.claude/{agents,commands,skills}`    | read-only  | Skipped if missing                       |
@@ -141,6 +141,13 @@ Code recreates what it needs on the jail's tmpfs, and that is discarded on exit.
 Instead of the credentials file, you can log in with `CLAUDE_CODE_OAUTH_TOKEN`
 (created with `claude setup-token`) or `ANTHROPIC_API_KEY`. The preset forwards
 both if they are set.
+
+The credentials file is mounted read-only, so the agent can't overwrite your
+login. This has one important caveat: Claude Code can't save a refreshed OAuth
+token from inside the jail. When the stored access token expires, a long
+session may stop working until you run `claude` outside the jail to refresh
+it. For long sessions, I therefore recommend using `CLAUDE_CODE_OAUTH_TOKEN`
+as the more reliable option.
 
 Read-only paths keep the agent from changing your settings, hooks or
 instructions for sessions outside the jail. To use plugins, or to go back to
@@ -268,7 +275,9 @@ agent-jail.lib.mkJailedAgent {
 1. On the host, a [tinyproxy](https://tinyproxy.github.io/) instance starts on
    `127.0.0.1` with a deny-by-default filter built from the allowlist. `socat`
    exposes it as a Unix socket in a temporary directory.
-2. That directory is bind-mounted into the jail at `/run/agent-proxy`.
+2. Only the socket is bind-mounted (read-only) into the jail at
+   `/run/agent-proxy/proxy.sock`. The proxy config stays outside the jail, and
+   the agent can't replace the socket.
 3. Inside the jail, socat listens on `127.0.0.1:3128` and forwards to the socket.
    `HTTP_PROXY`, `HTTPS_PROXY`, and their lowercase variants point there.
 4. When the jail exits, the proxy and socket are cleaned up.
@@ -290,9 +299,9 @@ agent-jail.lib.mkJailedAgent {
   directories through `extraOptions` if you care.
 - **Config paths must exist.** The `claude` preset needs `~/.claude.json`, so
   run Claude Code once outside the jail (or create the file) before the first
-  run. Log in outside the jail too, or use `CLAUDE_CODE_OAUTH_TOKEN`: a login
-  made inside the jail is lost when it exits if `~/.claude/.credentials.json`
-  doesn't exist yet. The `crush` preset meanwhile skips missing paths.
+  run. Log in outside the jail too, or use `CLAUDE_CODE_OAUTH_TOKEN`: the
+  credentials file is read-only inside the jail, so a login made there is lost
+  when it exits. The `crush` preset meanwhile skips missing paths.
 
 Most importantly, please note that this is only a layer of defense, not a security
 audit. If your threat model involves a determined attacker, please make sure

@@ -20,7 +20,7 @@ in
     c: with c; [
       (readwrite (noescape "~/.claude.json"))
 
-      (try-readwrite (noescape "~/.claude/.credentials.json"))
+      (try-readonly (noescape "~/.claude/.credentials.json"))
       (try-fwd-env "CLAUDE_CODE_OAUTH_TOKEN")
       (try-fwd-env "ANTHROPIC_API_KEY")
 
