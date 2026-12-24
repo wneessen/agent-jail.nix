@@ -11,6 +11,7 @@
   extraCaCerts ? [ ],
   useHostCaBundle ? false,
   hideProcSys ? true,
+  readOnlyCredentials ? false,
 }:
 assert proxyPort == null || (builtins.isInt proxyPort && proxyPort > 0 && proxyPort < 65536);
 let
@@ -26,7 +27,8 @@ let
 
   presets = import ../agents {
     agentPkgs = llm-agents.packages.${system};
-    inherit (pkgs) coreutils;
+    inherit (pkgs) coreutils jq;
+    inherit readOnlyCredentials;
   };
   profile = if builtins.isString agent then presets.${agent} else agent;
 

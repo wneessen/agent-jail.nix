@@ -121,38 +121,69 @@ Create the cache directories first (`mkdir -p ~/go ~/.cache/go-build`).
 
 ## Templates
 
-### Claude
+### Claude Code
 
 The `claude` preset doesn't mount all of `~/.claude`, only what Claude Code
-needs to run:
+needs to run (at least what I was able to find from documentation):
 
-| Path                                    | Access     | Notes                                    |
-| --------------------------------------- | ---------- | ---------------------------------------- |
-| `~/.claude.json`                        | read-write | Account and onboarding state. Must exist |
-| `~/.claude/.credentials.json`           | read-only  | Login token, skipped if missing          |
-| `~/.claude/settings.json`               | read-only  | Skipped if missing                       |
-| `~/.claude/CLAUDE.md`                   | read-only  | Skipped if missing                       |
-| `~/.claude/{agents,commands,skills}`    | read-only  | Skipped if missing                       |
-| `~/.claude/projects/<current project>/` | read-write | History and memory, created if missing   |
+| Path                                    | Access     | Notes                                                      |
+| --------------------------------------- | ---------- | ---------------------------------------------------------- |
+| `~/.claude.json`                        | read-write | Per-project copy, see below                                |
+| `~/.claude/.credentials.json`           | read-write | Login token, skipped if missing. See `readOnlyCredentials` |
+| `~/.claude/settings.json`               | read-only  | Skipped if missing                                         |
+| `~/.claude/CLAUDE.md`                   | read-only  | Skipped if missing                                         |
+| `~/.claude/{agents,commands,skills}`    | read-only  | Skipped if missing                                         |
+| `~/.claude/projects/<current project>/` | read-write | History and memory, created if missing                     |
 
 Everything else in `~/.claude`, like the prompt history of other projects,
-backups of `~/.claude.json`, caches and plugins, stays outside the jail. Claude
-Code recreates what it needs on the jail's tmpfs, and that is discarded on exit.
+backups of `~/.claude.json`, caches and plugins, stays outside the jail. From
+my testing, it seems that Claude Code recreates what it needs on the jail's
+tmpfs, and that is discarded on exit.
 
-Instead of the credentials file, you can log in with `CLAUDE_CODE_OAUTH_TOKEN`
-(created with `claude setup-token`) or `ANTHROPIC_API_KEY`. The preset forwards
-both if they are set.
+#### Claude Code per-project config
 
-The credentials file is mounted read-only, so the agent can't overwrite your
-login. This has one important caveat: Claude Code can't save a refreshed OAuth
-token from inside the jail. When the stored access token expires, a long
-session may stop working until you run `claude` outside the jail to refresh
-it. For long sessions, I therefore recommend using `CLAUDE_CODE_OAUTH_TOKEN`
-as the more reliable option.
+`~/.claude.json` holds account and onboarding state, but also MCP servers and
+settings for every project. If the jail mounted the host's file, a session in
+one project could add MCP servers that start in another project's jail, or in
+a Claude Code session outside of any jail. So each project gets its own copy in
+`${XDG_STATE_HOME:-~/.local/state}/agent-jail/claude-json/`. On the first start
+in a project, the copy is seeded from the host's `~/.claude.json` (or from `{}`
+if that doesn't exist), keeping only the current project's entry under
+`projects`. After that, the two files are independent. Changes made inside the
+jail never reach the host's file, and later changes to the host's file are not
+picked up. You can delete the project's copy to seed it again.
+
+#### Claude Code credentials file
+
+By default the credentials file is mounted read-write, so Claude Code can save
+a refreshed OAuth token from inside the jail. Unlike `~/.claude.json`, there is
+no per-project copy of the credentials file. Its single copy is shared by every
+jail and by Claude Code outside the jail. A token refreshed in one jail is
+therefore used everywhere, but an agent that overwrites or empties the file
+also breaks the login everywhere.
+
+To keep the agent from touching your login, there is an optional
+`readOnlyCredentials = true` parameter you can set:
+
+```nix
+agent-jail.lib.mkJailedAgent {
+  inherit pkgs;
+  agent = "claude";
+  readOnlyCredentials = true;
+}
+```
+
+Please note that if set to `true` Claude Code will not be able to
+save a refreshed OAuth token from inside the jail. When the stored
+access token expires, a long session may stop working until you
+run `claude` outside the jail to refresh it.
+
+`CLAUDE_CODE_OAUTH_TOKEN` avoids both problems and remains the most
+reliable option for long sessions.
 
 Read-only paths keep the agent from changing your settings, hooks or
-instructions for sessions outside the jail. To use plugins, or to go back to
-mounting the whole directory, add it in `extraOptions`:
+instructions for sessions outside the jail. To use plugins, or to go
+back to mounting the whole directory, add it in `extraOptions`:
 
 ```nix
 extraOptions = c: with c; [
@@ -259,18 +290,19 @@ agent-jail.lib.mkJailedAgent {
 
 ## Options
 
-| Argument          | Default            | Description                                                                |
-| ----------------- | ------------------ | -------------------------------------------------------------------------- |
-| `pkgs`            | (required)         | Your nixpkgs instance, overlays included                                   |
-| `agent`           | `"crush"`          | `"claude"`, `"crush"`, or `{ package; domains; options; }`                 |
-| `name`            | `"jailed-<agent>"` | Name of the resulting command                                              |
-| `extraPkgs`       | `[ ]`              | Additional packages available inside the jail                              |
-| `allowedDomains`  | `[ ]`              | Host names to allow (subdomains included), added to the preset's domains   |
-| `extraOptions`    | `c: [ ]`           | Extra jail.nix and `cwd-*` combinators. `c` is `jail.combinators`          |
-| `proxyPort`       | `null`             | Fixed host port for tinyproxy. `null` picks a random one                   |
-| `extraCaCerts`    | `[ ]`              | PEM files added to the CA bundle                                           |
-| `useHostCaBundle` | `false`            | Bind the host's `/etc/ssl/certs/ca-certificates.crt` into the jail instead |
-| `hideProcSys`     | `true`             | Cover `/proc/sys` with an empty, read-only tmpfs                           |
+| Argument              | Default            | Description                                                                |
+| --------------------- | ------------------ | -------------------------------------------------------------------------- |
+| `pkgs`                | (required)         | Your nixpkgs instance, overlays included                                   |
+| `agent`               | `"crush"`          | `"claude"`, `"crush"`, or `{ package; domains; options; }`                 |
+| `name`                | `"jailed-<agent>"` | Name of the resulting command                                              |
+| `extraPkgs`           | `[ ]`              | Additional packages available inside the jail                              |
+| `allowedDomains`      | `[ ]`              | Host names to allow (subdomains included), added to the preset's domains   |
+| `extraOptions`        | `c: [ ]`           | Extra jail.nix and `cwd-*` combinators. `c` is `jail.combinators`          |
+| `proxyPort`           | `null`             | Fixed host port for tinyproxy. `null` picks a random one                   |
+| `extraCaCerts`        | `[ ]`              | PEM files added to the CA bundle                                           |
+| `useHostCaBundle`     | `false`            | Bind the host's `/etc/ssl/certs/ca-certificates.crt` into the jail instead |
+| `hideProcSys`         | `true`             | Cover `/proc/sys` with an empty, read-only tmpfs                           |
+| `readOnlyCredentials` | `false`            | `claude` preset: mount `~/.claude/.credentials.json` read-only             |
 
 ## How it works
 
@@ -304,11 +336,12 @@ agent-jail.lib.mkJailedAgent {
   the jail.
 - **Caches don't survive.** The home directory is a tmpfs. Mount cache
   directories through `extraOptions` if you care.
-- **Config paths must exist.** The `claude` preset needs `~/.claude.json`, so
-  run Claude Code once outside the jail (or create the file) before the first
-  run. Log in outside the jail too, or use `CLAUDE_CODE_OAUTH_TOKEN`: the
-  credentials file is read-only inside the jail, so a login made there is lost
-  when it exits. The `crush` preset meanwhile skips missing paths.
+- **Log in outside the jail.** For the `claude` preset, log in outside the jail
+  first, or use `CLAUDE_CODE_OAUTH_TOKEN`: a login made inside the jail is lost
+  when it exits if `~/.claude/.credentials.json` doesn't exist yet (or if
+  `readOnlyCredentials = true`). Running Claude Code once outside the jail
+  also means the per-project copy of `~/.claude.json` starts with your
+  onboarding already done.
 
 Most importantly, please note that this is only a layer of defense, not a security
 audit. If your threat model involves a determined attacker, please make sure
