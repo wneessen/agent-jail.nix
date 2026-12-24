@@ -269,6 +269,7 @@ agent-jail.lib.mkJailedAgent {
 | `proxyPort`       | `null`             | Fixed host port for tinyproxy. `null` picks a random one                   |
 | `extraCaCerts`    | `[ ]`              | PEM files added to the CA bundle                                           |
 | `useHostCaBundle` | `false`            | Bind the host's `/etc/ssl/certs/ca-certificates.crt` into the jail instead |
+| `hideProcSys`     | `true`             | Cover `/proc/sys` with an empty, read-only tmpfs                           |
 
 ## How it works
 

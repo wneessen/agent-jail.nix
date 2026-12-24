@@ -10,6 +10,7 @@
   proxyPort ? null,
   extraCaCerts ? [ ],
   useHostCaBundle ? false,
+  hideProcSys ? true,
 }:
 assert proxyPort == null || (builtins.isInt proxyPort && proxyPort > 0 && proxyPort < 65536);
 let
@@ -132,6 +133,10 @@ let
     RUNTIME_ARGS+=(--ro-bind "$proxy_dir/proxy.sock" /run/agent-proxy/proxy.sock)
     ${hostCaRuntime}
   '';
+
+  hideProcSysRuntime = ''
+    RUNTIME_ARGS+=(--tmpfs /proc/sys --remount-ro /proc/sys)
+  '';
 in
 jail name profile.package (
   c:
@@ -142,6 +147,9 @@ jail name profile.package (
     mount-cwd
 
     (add-runtime startProxy)
+  ]
+  ++ lib.optional hideProcSys (add-runtime hideProcSysRuntime)
+  ++ [
 
     (wrap-entry (entry: ''
       ${pkgs.socat}/bin/socat TCP-LISTEN:${inJailPort},bind=127.0.0.1,fork,reuseaddr \
