@@ -8,12 +8,36 @@
 
   outputs =
     {
+      self,
       jail-nix,
       llm-agents,
       ...
     }:
+    let
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
+      forAllSystems =
+        f:
+        builtins.listToAttrs (
+          map (system: {
+            name = system;
+            value = f system;
+          }) systems
+        );
+    in
     {
       lib.mkJailedAgent = import ./lib/mk-jailed-agent.nix { inherit jail-nix llm-agents; };
+
+      checks = forAllSystems (
+        system:
+        import ./tests {
+          pkgs = llm-agents.inputs.nixpkgs.legacyPackages.${system};
+          inherit jail-nix;
+          inherit (self.lib) mkJailedAgent;
+        }
+      );
 
       templates = {
         base = {

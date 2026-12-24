@@ -316,6 +316,27 @@ agent-jail.lib.mkJailedAgent {
    `HTTP_PROXY`, `HTTPS_PROXY`, and their lowercase variants point there.
 4. When the jail exits, the proxy and socket are cleaned up.
 
+## Development
+
+Run the test suite with:
+
+```sh
+nix flake check -L
+```
+
+The tests live in `tests/`. `tests/eval.nix` holds pure evaluation tests
+(argument validation, presets) and `tests/wrapper.nix` builds jailed
+wrappers with a fake `bwrap` that records its arguments, so the runtime
+logic (proxyallowlist, `~/.claude.json` seeding, working directory access)
+runs inside the Nix build sandbox without needing user namespaces. A single
+test can be built with e.g. `nix build -L .#checks.x86_64-linux.wrapper-cwd-access`.
+
+To try a template against a local checkout, override the input:
+
+```sh
+nix run .#claude --override-input agent-jail path:/path/to/agent-jail.nix
+```
+
 ## Limitations
 
 - **HTTP(S) only.** There is no DNS and no direct network inside the jail.

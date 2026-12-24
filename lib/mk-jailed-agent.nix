@@ -30,7 +30,12 @@ let
     inherit (pkgs) coreutils jq;
     inherit readOnlyCredentials;
   };
-  profile = if builtins.isString agent then presets.${agent} else agent;
+  profile =
+    if builtins.isString agent then
+      presets.${agent}
+        or (throw "${name}: unknown agent '${agent}', expected one of: ${lib.concatStringsSep ", " (builtins.attrNames presets)}")
+    else
+      agent;
 
   commonPkgs = with pkgs; [
     bashInteractive
@@ -86,7 +91,7 @@ let
     else
       ''
         proxy_port=${toString proxyPort}
-        start_tinyproxy
+        start_tinyproxy || true
       '';
 
   failMsg =
